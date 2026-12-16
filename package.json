@@ -1,0 +1,24 @@
+{
+  "name": "studyroom-reservation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.js",
+    "seed": "node --env-file-if-exists=.env scripts/seed.js",
+    "start": "node --env-file-if-exists=.env server/main.js",
+    "dev": "node --env-file-if-exists=.env --watch server/main.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "reflect-metadata": "^0.2.2",
+    "sql.js": "^1.13.0",
+    "typeorm": "^0.3.28",
+    "vue": "^3.5.0"
+  }
+}

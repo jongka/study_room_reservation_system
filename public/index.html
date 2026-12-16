@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>스터디룸 예약 · StudyRoom</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><path d='M9 11h14M9 16h14M9 21h9' stroke='white' stroke-width='2.5' stroke-linecap='round'/></svg>">
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app" v-cloak>
+
+    <!-- 알림 토스트 -->
+    <div class="toasts" aria-live="polite">
+        <div v-if="error" role="alert" class="toast toast-error">
+            <span class="toast-icon">!</span><span>{{ error }}</span>
+            <button class="icon-btn" @click="error = ''" aria-label="닫기">×</button>
+        </div>
+        <div v-if="notice" role="status" class="toast toast-ok">
+            <span class="toast-icon">✓</span><span>{{ notice }}</span>
+        </div>
+    </div>
+
+    <!-- ── 로그인 / 회원가입 ── -->
+    <main v-if="!me" class="auth-page">
+        <section class="auth-brand">
+            <div class="logo logo-light"><span class="logo-mark"></span>StudyRoom</div>
+            <h1>함께 공부할 공간,<br>3초 만에 예약하세요</h1>
+            <p>학과 스터디룸의 빈 시간을 한눈에 보고 바로 예약합니다.</p>
+            <ul class="feature-list">
+                <li><b>실시간 시간표</b><span>방별 예약 현황을 1시간 단위로 확인</span></li>
+                <li><b>공정한 이용</b><span>1인 2건 · 노쇼 제한으로 모두가 쓰는 공간</span></li>
+                <li><b>간편한 변경</b><span>시작 1시간 전까지 변경·취소 가능</span></li>
+            </ul>
+        </section>
+        <section class="auth-panel">
+            <form class="card auth-card" @submit.prevent="submitAuth">
+                <div class="segmented" role="tablist">
+                    <button type="button" role="tab" :aria-selected="!signupMode" :class="{ on: !signupMode }" @click="signupMode = false">로그인</button>
+                    <button type="button" role="tab" :aria-selected="signupMode" :class="{ on: signupMode }" @click="signupMode = true">회원가입</button>
+                </div>
+                <h2>{{ signupMode ? '계정 만들기' : '다시 오신 걸 환영해요' }}</h2>
+                <p class="muted">{{ signupMode ? '학교 이메일로 가입하면 바로 예약할 수 있어요.' : '이메일과 비밀번호로 로그인하세요.' }}</p>
+                <label class="field">이메일
+                    <input v-model="authForm.email" type="email" required autocomplete="username" placeholder="name@school.ac.kr" :disabled="busy">
+                </label>
+                <label v-if="signupMode" class="field">이름
+                    <input v-model="authForm.name" maxlength="30" required placeholder="홍길동" :disabled="busy">
+                </label>
+                <label class="field">비밀번호
+                    <input v-model="authForm.password" type="password" :minlength="signupMode ? 8 : 1" maxlength="64" required
+                        :placeholder="signupMode ? '8자 이상' : ''" :autocomplete="signupMode ? 'new-password' : 'current-password'" :disabled="busy">
+                </label>
+                <button class="btn btn-primary btn-block" :disabled="busy">
+                    <span v-if="busy" class="spinner"></span>{{ signupMode ? '가입하고 시작하기' : '로그인' }}
+                </button>
+            </form>
+        </section>
+    </main>
+
+    <!-- ── 로그인 후 ── -->
+    <template v-else>
+        <header class="topbar">
+            <div class="topbar-inner">
+                <div class="logo"><span class="logo-mark"></span>StudyRoom</div>
+                <nav class="nav" aria-label="메뉴">
+                    <template v-if="me.role === 'STUDENT'">
+                        <button :class="{ on: tab === 'book' }" @click="go('book')">예약하기</button>
+                        <button :class="{ on: tab === 'mine' }" @click="go('mine')">내 예약</button>
+                    </template>
+                    <template v-else>
+                        <button :class="{ on: tab === 'manage' }" @click="go('manage')">예약 관리</button>
+                        <button :class="{ on: tab === 'rooms' }" @click="go('rooms')">스터디룸</button>
+                    </template>
+                </nav>
+                <div class="user">
+                    <span class="avatar" aria-hidden="true">{{ me.name.slice(0, 1) }}</span>
+                    <span class="user-text"><b>{{ me.name }}</b><small>{{ me.role === 'ADMIN' ? '관리자' : '학생' }}</small></span>
+                    <button class="btn btn-ghost btn-sm" @click="logout">로그아웃</button>
+                </div>
+            </div>
+        </header>
+
+        <main class="container">
+
+            <!-- 학생: 예약하기 -->
+            <template v-if="tab === 'book'">
+                <div class="page-head">
+                    <div><h1>스터디룸 예약</h1><p class="muted">빈 칸을 눌러 시간을 고르고 오른쪽에서 예약을 확정하세요.</p></div>
+                    <div class="date-nav">
+                        <button class="icon-btn" @click="shiftDate(-1)" :disabled="busy || date <= today" aria-label="이전 날">‹</button>
+                        <input type="date" v-model="date" :min="today" @change="loadSchedule" :disabled="busy" aria-label="날짜">
+                        <button class="icon-btn" @click="shiftDate(1)" :disabled="busy" aria-label="다음 날">›</button>
+                        <button class="btn btn-ghost btn-sm" @click="date = today; loadSchedule()" :disabled="busy || date === today">오늘</button>
+                    </div>
+                </div>
+
+                <div class="book-layout">
+                    <section class="card">
+                        <div class="card-head">
+                            <h2>{{ dateLabel(date) }} 시간표</h2>
+                            <div class="legend"><span><i class="sw free"></i>예약 가능</span><span><i class="sw sel"></i>선택</span><span><i class="sw mine"></i>내 예약</span><span><i class="sw taken"></i>마감</span></div>
+                        </div>
+                        <div class="timetable-wrap">
+                            <table class="timetable">
+                                <thead><tr><th class="room-col">공간</th><th v-for="h in hours" :key="h">{{ h }}</th></tr></thead>
+                                <tbody>
+                                <tr v-for="room in activeRooms" :key="room.id">
+                                    <th class="room-col"><b>{{ room.name }}</b><small>최대 {{ room.capacity }}명</small></th>
+                                    <td v-for="h in hours" :key="h" :class="[cellClass(room.id, h), { sel: cellClass(room.id, h) === 'free' && isSelected(room.id, h) }]">
+                                        <button v-if="cellClass(room.id, h) === 'free'" @click="pick(room.id, h)" :aria-label="`${room.name} ${h}시 선택`"></button>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <ul class="rules">
+                            <li>운영 09:00–22:00</li><li>1회 최대 3시간</li><li>14일 이내 예약</li><li>1인 최대 2건</li><li>시작 1시간 전까지 변경·취소</li>
+                        </ul>
+                    </section>
+
+                    <aside class="card booking">
+                        <div class="booking-head">
+                            <span class="eyebrow">{{ editingId ? `예약 #${editingId} 변경` : '새 예약' }}</span>
+                            <h2>{{ selectedRoom?.name ?? '공간을 선택하세요' }}</h2>
+                            <p class="muted">{{ dateLabel(form.date) }} · {{ form.startHour }}:00 – {{ form.startHour + form.hours }}:00</p>
+                        </div>
+                        <form @submit.prevent="saveReservation">
+                            <label class="field">공간
+                                <select v-model.number="form.roomId" required :disabled="busy">
+                                    <option v-for="room in activeRooms" :key="room.id" :value="room.id">{{ room.name }} · 최대 {{ room.capacity }}명</option>
+                                </select>
+                            </label>
+                            <div class="field-row">
+                                <label class="field">날짜<input type="date" v-model="form.date" :min="today" required :disabled="busy"></label>
+                                <label class="field">시작<select v-model.number="form.startHour" :disabled="busy">
+                                    <option v-for="h in hours" :key="h" :value="h">{{ h }}:00</option>
+                                </select></label>
+                            </div>
+                            <div class="field">이용 시간
+                                <div class="segmented">
+                                    <button v-for="n in 3" :key="n" type="button" :class="{ on: form.hours === n }" @click="form.hours = n" :disabled="busy">{{ n }}시간</button>
+                                </div>
+                            </div>
+                            <div class="field">인원
+                                <div class="stepper">
+                                    <button type="button" class="icon-btn" @click="form.people--" :disabled="busy || form.people <= 1" aria-label="인원 줄이기">−</button>
+                                    <output>{{ form.people }}명</output>
+                                    <button type="button" class="icon-btn" @click="form.people++" :disabled="busy || form.people >= (selectedRoom?.capacity ?? 20)" aria-label="인원 늘리기">+</button>
+                                </div>
+                            </div>
+                            <button class="btn btn-primary btn-block" :disabled="busy || !form.roomId">
+                                <span v-if="busy" class="spinner"></span>{{ editingId ? '변경 저장' : '예약 확정' }}
+                            </button>
+                            <button v-if="editingId" type="button" class="btn btn-ghost btn-block" @click="resetForm" :disabled="busy">변경 취소</button>
+                        </form>
+                    </aside>
+                </div>
+            </template>
+
+            <!-- 학생: 내 예약 -->
+            <template v-if="tab === 'mine'">
+                <div class="page-head">
+                    <div><h1>내 예약</h1><p class="muted">예정된 예약 {{ upcoming.length }}건 · 최대 2건까지 보유할 수 있어요.</p></div>
+                    <button class="btn btn-ghost btn-sm" @click="loadMine" :disabled="busy">새로고침</button>
+                </div>
+                <h2 class="section-label">예정</h2>
+                <div v-if="!upcoming.length" class="empty card">
+                    <p>예정된 예약이 없어요.</p>
+                    <button class="btn btn-primary btn-sm" @click="go('book')">스터디룸 예약하기</button>
+                </div>
+                <article v-for="r in upcoming" :key="r.id" class="res-card card">
+                    <div class="date-block"><small>{{ monthLabel(r.date) }}</small><b>{{ r.date.slice(8) }}</b><small>{{ weekday(r.date) }}</small></div>
+                    <div class="res-body">
+                        <h3>{{ r.roomName }}</h3>
+                        <p class="muted">{{ r.startHour }}:00 – {{ r.startHour + r.hours }}:00 · {{ r.hours }}시간 · {{ r.people }}명</p>
+                    </div>
+                    <span :class="['badge', r.status]">{{ statusLabel[r.status] }}</span>
+                    <div class="res-actions">
+                        <button class="btn btn-ghost btn-sm" @click="editReservation(r)" :disabled="busy">변경</button>
+                        <button class="btn btn-danger-ghost btn-sm" @click="cancelReservation(r)" :disabled="busy">취소</button>
+                    </div>
+                </article>
+                <h2 class="section-label">지난 예약 · 취소</h2>
+                <p v-if="!history.length" class="muted">아직 기록이 없어요.</p>
+                <article v-for="r in history" :key="r.id" class="res-card card dim">
+                    <div class="date-block"><small>{{ monthLabel(r.date) }}</small><b>{{ r.date.slice(8) }}</b><small>{{ weekday(r.date) }}</small></div>
+                    <div class="res-body">
+                        <h3>{{ r.roomName }}</h3>
+                        <p class="muted">{{ r.startHour }}:00 – {{ r.startHour + r.hours }}:00 · {{ r.people }}명</p>
+                    </div>
+                    <span :class="['badge', r.status]">{{ statusLabel[r.status] }}</span>
+                </article>
+            </template>
+
+            <!-- 관리자: 예약 관리 -->
+            <template v-if="tab === 'manage'">
+                <div class="page-head">
+                    <div><h1>예약 관리</h1><p class="muted">이용 시작 시각이 지난 예약을 이용 완료 또는 노쇼로 처리하세요.</p></div>
+                    <div class="date-nav">
+                        <button class="icon-btn" @click="shiftDate(-1)" :disabled="busy" aria-label="이전 날">‹</button>
+                        <input type="date" v-model="date" @change="loadManage" :disabled="busy" aria-label="날짜">
+                        <button class="icon-btn" @click="shiftDate(1)" :disabled="busy" aria-label="다음 날">›</button>
+                    </div>
+                </div>
+                <div class="stats">
+                    <div class="stat card"><small>전체</small><b>{{ manageList.length }}</b></div>
+                    <div class="stat card"><small>처리 대기</small><b class="c-blue">{{ countBy('RESERVED') }}</b></div>
+                    <div class="stat card"><small>이용 완료</small><b class="c-green">{{ countBy('COMPLETED') }}</b></div>
+                    <div class="stat card"><small>노쇼</small><b class="c-red">{{ countBy('NO_SHOW') }}</b></div>
+                </div>
+                <section class="card">
+                    <div v-if="!manageList.length" class="empty"><p>{{ dateLabel(date) }}에는 예약이 없어요.</p></div>
+                    <div v-else class="table-wrap">
+                        <table class="table">
+                            <thead><tr><th>시간</th><th>공간</th><th>예약자</th><th>인원</th><th>상태</th><th class="right">처리</th></tr></thead>
+                            <tbody>
+                            <tr v-for="r in manageList" :key="r.id">
+                                <td class="nowrap"><b>{{ r.startHour }}:00 – {{ r.startHour + r.hours }}:00</b></td>
+                                <td>{{ r.roomName }}</td>
+                                <td><div class="person"><span class="avatar avatar-sm">{{ r.userName.slice(0, 1) }}</span><span>{{ r.userName }}<small>{{ r.userEmail }}</small></span></div></td>
+                                <td>{{ r.people }}명</td>
+                                <td><span :class="['badge', r.status]">{{ statusLabel[r.status] }}</span></td>
+                                <td class="right nowrap">
+                                    <template v-if="r.status === 'RESERVED'">
+                                        <button class="btn btn-ghost btn-sm" @click="closeReservation(r, 'complete')" :disabled="busy">이용 완료</button>
+                                        <button class="btn btn-danger-ghost btn-sm" @click="closeReservation(r, 'no-show')" :disabled="busy">노쇼</button>
+                                    </template>
+                                    <span v-else class="muted">—</span>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+                <p class="hint">최근 30일 노쇼 2회인 학생은 새 예약이 자동으로 제한됩니다.</p>
+            </template>
+
+            <!-- 관리자: 스터디룸 -->
+            <template v-if="tab === 'rooms'">
+                <div class="page-head">
+                    <div><h1>스터디룸</h1><p class="muted">예약 기록이 있는 공간은 삭제 대신 비활성화하세요. 기존 기록은 그대로 남습니다.</p></div>
+                </div>
+                <div class="rooms-layout">
+                    <div class="room-grid">
+                        <article v-for="room in rooms" :key="room.id" :class="['room-card', 'card', { dim: !room.active }]">
+                            <div class="room-top">
+                                <span class="room-icon" aria-hidden="true">#{{ room.id }}</span>
+                                <span :class="['badge', room.active ? 'ACTIVE' : 'CANCELED']">{{ room.active ? '운영 중' : '비활성' }}</span>
+                            </div>
+                            <h3>{{ room.name }}</h3>
+                            <p class="muted">최대 {{ room.capacity }}명</p>
+                            <div class="room-actions">
+                                <button class="btn btn-ghost btn-sm" @click="editRoom(room)" :disabled="busy">수정</button>
+                                <button class="btn btn-ghost btn-sm" @click="toggleRoom(room)" :disabled="busy">{{ room.active ? '비활성화' : '활성화' }}</button>
+                                <button class="btn btn-danger-ghost btn-sm" @click="deleteRoom(room)" :disabled="busy">삭제</button>
+                            </div>
+                        </article>
+                    </div>
+                    <aside class="card booking">
+                        <div class="booking-head">
+                            <span class="eyebrow">{{ roomForm.id ? `#${roomForm.id} 수정` : '새 공간' }}</span>
+                            <h2>{{ roomForm.id ? '스터디룸 수정' : '스터디룸 추가' }}</h2>
+                        </div>
+                        <form @submit.prevent="saveRoom">
+                            <label class="field">이름<input v-model="roomForm.name" maxlength="30" required placeholder="예: 스터디룸 D (4인)" :disabled="busy"></label>
+                            <label class="field">최대 인원<input type="number" v-model.number="roomForm.capacity" min="1" max="20" required :disabled="busy"></label>
+                            <button class="btn btn-primary btn-block" :disabled="busy">{{ roomForm.id ? '수정 저장' : '추가하기' }}</button>
+                            <button v-if="roomForm.id" type="button" class="btn btn-ghost btn-block" @click="resetRoomForm" :disabled="busy">취소</button>
+                        </form>
+                    </aside>
+                </div>
+            </template>
+        </main>
+    </template>
+</div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
